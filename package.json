@@ -41,7 +41,7 @@
     "it-all": "^3.0.4",
     "jsdoc": "^4.0.2",
     "mocha": "^10.2.0",
-    "rimraf": "^5.0.5",
+    "rimraf": "^6.1.4",
     "standard": "^17.1.0"
   },
   "scripts": {
