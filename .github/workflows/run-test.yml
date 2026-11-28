@@ -12,7 +12,10 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-node@v3
         with:
-          node-version: 'lts/*'
+          # A fixed major, not 'lts/*': when Node 26 became LTS the old yargs that
+          # c8 loads stopped working and every PR failed, whatever it changed.
+          # WeSense runs Node 22, which run-test-node-min-ver.yml covers.
+          node-version: 24
           registry-url: https://registry.npmjs.org/
       - name: Install dependencies
         run: npm ci
