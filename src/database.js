@@ -39,8 +39,10 @@ const defaultCacheSize = 1000
  * automatically. Otherwise, false.
  * @param {function} [params.onUpdate] A function callback. Fired when an
  * entry is added to the oplog.
- * @param {Function} options.encryptFn An encryption function.
- * @param {Function} options.decryptFn A decryption function.
+ * @param {Object} [params.encryption] Encryption of the database, of the
+ * form { replication: { encrypt, decrypt }, data: { encrypt, decrypt } }.
+ * `data` encrypts the payload of each entry, `replication` the whole entry as
+ * it is stored and replicated. Either may be left out.
  * @return {module:Databases~Database} An instance of Database.
  * @instance
  */
@@ -94,6 +96,9 @@ const Database = async ({ ipfs, identity, address, name, access, directory, meta
   directory = pathJoin(directory || './orbitdb', `./${address}/`)
   meta = meta || {}
   referencesCount = Number(referencesCount) > -1 ? referencesCount : defaultReferencesCount
+
+  // Storages passed in by the caller, which a failed open must not close
+  const passedStorages = new Set([entryStorage, headsStorage, indexStorage])
 
   entryStorage = entryStorage || await ComposedStorage(
     await LRUStorage({ size: defaultCacheSize }),
@@ -191,7 +196,20 @@ const Database = async ({ ipfs, identity, address, name, access, directory, meta
     events.emit('drop')
   }
 
-  const sync = await Sync({ ipfs, log, events, onSynced: applyOperation, start: syncAutomatically, ttl })
+  let sync
+  try {
+    sync = await Sync({ ipfs, log, events, onSynced: applyOperation, start: syncAutomatically, ttl })
+  } catch (e) {
+    // Close the storages created here so a failed open releases their locks
+    const storages = [entryStorage, headsStorage, indexStorage].filter((storage) => !passedStorages.has(storage))
+    const results = await Promise.allSettled(storages.map((storage) => storage.close()))
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        console.error(result.reason)
+      }
+    }
+    throw e
+  }
 
   return {
     /**

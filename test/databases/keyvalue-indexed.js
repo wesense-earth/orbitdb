@@ -15,7 +15,7 @@ describe('KeyValueIndexed Database', function () {
   let keystore
   let accessController
   let identities
-  let testIdentity1
+  let testIdentity1, testIdentity2
   let db
 
   const databaseId = 'keyvalue-AAA'
@@ -27,6 +27,7 @@ describe('KeyValueIndexed Database', function () {
     keystore = await KeyStore({ path: keysPath })
     identities = await Identities({ keystore })
     testIdentity1 = await identities.createIdentity({ id: 'userA' })
+    testIdentity2 = await identities.createIdentity({ id: 'userB' })
   })
 
   after(async () => {
@@ -200,6 +201,48 @@ describe('KeyValueIndexed Database', function () {
     })
   })
 
+  describe('Joining an older op of a key', () => {
+    let db2
+
+    beforeEach(async () => {
+      db = await KeyValueIndexed()({ ipfs, identity: testIdentity1, address: databaseId, accessController })
+      db2 = await KeyValueIndexed()({ ipfs, identity: testIdentity2, address: databaseId, accessController, directory: './orbitdb/db2', syncAutomatically: false })
+    })
+
+    afterEach(async () => {
+      if (db) {
+        await db.drop()
+        await db.close()
+      }
+      if (db2) {
+        await db2.drop()
+        await db2.close()
+      }
+    })
+
+    it('keeps the latest value of the key', async () => {
+      await db.put('key1', 'value1')
+      await db.put('key2', 'new')
+      // The op of db2 has clock time 1, the op of db has clock time 2
+      const hash = await db2.put('key2', 'old')
+      await db.log.joinEntry(await db2.log.get(hash))
+      await db.put('key3', 'value3')
+
+      strictEqual(await db.get('key2'), 'new')
+    })
+
+    it('keeps the key deleted', async () => {
+      await db.put('key1', 'value1')
+      await db.del('key1')
+      // The op of db2 has clock time 1, the delete of db has clock time 2
+      const hash = await db2.put('key1', 'old')
+      await db.log.joinEntry(await db2.log.get(hash))
+      await db.put('key3', 'value3')
+
+      strictEqual(await db.get('key1'), undefined)
+    })
+  })
+
   describe('Iterator', () => {
     before(async () => {
       db = await KeyValueIndexed()({ ipfs, identity: testIdentity1, address: databaseId, accessController })
@@ -276,7 +319,7 @@ describe('KeyValueIndexed Database', function () {
   })
 
   describe('Parameters', () => {
-    after(async () => {
+    afterEach(async () => {
       if (db) {
         await db.drop()
         await db.close()
@@ -295,6 +338,21 @@ describe('KeyValueIndexed Database', function () {
       }
 
       deepStrictEqual(result, ['key', 'value'])
+    })
+
+    it('calls onUpdate after the index is updated', async () => {
+      const updates = []
+      const onUpdate = async (log, entry) => {
+        const { key } = entry.payload
+        updates.push([key, await db.get(key)])
+      }
+      db = await KeyValueIndexed()({ ipfs, identity: testIdentity1, address: databaseId, accessController, onUpdate })
+
+      await db.put('key1', 'value1')
+      await db.put('key2', 'value2')
+      await db.del('key1')
+
+      deepStrictEqual(updates, [['key1', 'value1'], ['key2', 'value2'], ['key1', undefined]])
     })
   })
 })
