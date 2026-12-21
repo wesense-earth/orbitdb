@@ -25,8 +25,8 @@ const DefaultOptions = { indexBy: '_id' }
  * @return {module:Databases.Databases-Documents} A Documents function.
  * @memberof module:Databases
  */
-const Documents = ({ indexBy } = DefaultOptions) => async ({ ipfs, identity, address, name, access, directory, meta, headsStorage, entryStorage, indexStorage, referencesCount, syncAutomatically, onUpdate, encrypt, ttl }) => {
-  const database = await Database({ ipfs, identity, address, name, access, directory, meta, headsStorage, entryStorage, indexStorage, referencesCount, syncAutomatically, encrypt, ttl })
+const Documents = ({ indexBy } = DefaultOptions) => async ({ ipfs, identity, address, name, access, directory, meta, headsStorage, entryStorage, indexStorage, referencesCount, syncAutomatically, onUpdate, encryption, ttl }) => {
+  const database = await Database({ ipfs, identity, address, name, access, directory, meta, headsStorage, entryStorage, indexStorage, referencesCount, syncAutomatically, onUpdate, encryption, ttl })
 
   const { addOperation, log } = database
 
@@ -41,7 +41,7 @@ const Documents = ({ indexBy } = DefaultOptions) => async ({ ipfs, identity, add
   const put = async (doc) => {
     const key = doc[indexBy]
 
-    if (!key) { throw new Error(`The provided document doesn't contain field '${indexBy}'`) }
+    if (key == null) { throw new Error(`The provided document doesn't contain field '${indexBy}'`) }
 
     return addOperation({ op: 'PUT', key, value: doc })
   }
@@ -111,17 +111,17 @@ const Documents = ({ indexBy } = DefaultOptions) => async ({ ipfs, identity, add
    * @instance
    */
   const iterator = async function * ({ amount } = {}) {
-    const keys = {}
+    const keys = new Set()
     let count = 0
     for await (const entry of log.iterator()) {
       const { op, key, value } = entry.payload
-      if (op === 'PUT' && !keys[key]) {
-        keys[key] = true
+      if (op === 'PUT' && !keys.has(String(key))) {
+        keys.add(String(key))
         count++
         const hash = entry.hash
         yield { hash, key, value }
-      } else if (op === 'DEL' && !keys[key]) {
-        keys[key] = true
+      } else if (op === 'DEL' && !keys.has(String(key))) {
+        keys.add(String(key))
       }
       if (count >= amount) {
         break

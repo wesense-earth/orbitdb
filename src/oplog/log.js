@@ -39,7 +39,9 @@ const DefaultAccessController = async () => {
  * @param {Object} options
  * @param {string} options.logId ID of the log
  * @param {Array<Entry>} options.logHeads Set the heads of the log
- * @param {Object} options.access AccessController (./default-access-controller)
+ * @param {Object} options.access AccessController (./default-access-controller).
+ * If it has an `identities` property, the log uses it to check that an entry
+ * was signed with the key of the identity it names.
  * @param {Array<Entry>} options.entries An Array of Entries from which to create the log
  * @param {module:Storage} [options.entryStorage] A compatible storage instance
  * for storing log entries. Defaults to MemoryStorage.
@@ -333,8 +335,10 @@ const Log = async (identity, { logId, logHeads, access, entryStorage, headsStora
         if (!canAppend) {
           throw new Error(`Could not append entry:\nKey "${entry.identity}" is not allowed to write to the log`)
         }
-        // Verify signature for the entry
-        const isValid = await Entry.verify(identity, entry)
+        // Verify signature for the entry, and that it was made with the key
+        // of the identity the entry names. That identity is loaded through
+        // the access controller's identities.
+        const isValid = await Entry.verify(identity, entry, access.identities)
         if (!isValid) {
           throw new Error(`Could not validate signature for entry "${entry.hash}"`)
         }
@@ -346,7 +350,13 @@ const Log = async (identity, { logId, logHeads, access, entryStorage, headsStora
       /* 3. Find missing entries and connections (=path in the DAG) to the current heads */
       const headsHashes = (await heads()).map(e => e.hash)
       const hashesToAdd = new Set([entry.hash])
-      const hashesToGet = new Set([...entry.next, ...entry.refs])
+      // Entries already in the log were verified when they joined: skip them
+      const hashesToGet = new Set()
+      for (const hash of [...entry.next, ...entry.refs]) {
+        if (!(await has(hash))) {
+          hashesToGet.add(hash)
+        }
+      }
       const connectedHeads = new Set()
 
       const traverseAndVerify = async () => {
@@ -372,7 +382,7 @@ const Log = async (identity, { logId, logHeads, access, entryStorage, headsStora
         //
         // See wesense-general-docs Phase2Plan §4.4 Chunk 1 for the full
         // design rationale.
-        const hashesInFlight = Array.from(hashesToGet.values()).filter(has)
+        const hashesInFlight = Array.from(hashesToGet.values())
         const results = await Promise.all(hashesInFlight.map(safeFetchEntry))
 
         for (let i = 0; i < results.length; i++) {

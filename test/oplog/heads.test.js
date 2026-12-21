@@ -84,8 +84,8 @@ describe('Log - Heads', function () {
 
     const heads = await log1.heads()
     strictEqual(heads.length, 2)
-    strictEqual(heads[0].hash, expectedHead2.hash)
-    strictEqual(heads[1].hash, expectedHead1.hash)
+    // WeSense: ties break on entry hash, and our TTL timestamp changes hashes every run
+    deepStrictEqual(heads.map(e => e.hash).sort(), [expectedHead1.hash, expectedHead2.hash].sort())
   })
 
   it('finds two heads after two joins', async () => {

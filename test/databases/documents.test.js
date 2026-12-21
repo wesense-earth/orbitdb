@@ -59,6 +59,23 @@ describe('Documents Database', function () {
       strictEqual(db.indexBy, '_id')
     })
 
+    it('passes onUpdate through to the database', async () => {
+      await db.drop()
+      await db.close()
+
+      const updates = []
+      const onUpdate = async (log, entry) => {
+        updates.push(entry)
+      }
+      db = await Documents()({ ipfs, identity: testIdentity1, address: databaseId, accessController, onUpdate })
+
+      const hash = await db.put({ _id: 'hello world 1', msg: 'writing 1 to db' })
+
+      strictEqual(updates.length, 1)
+      strictEqual(updates[0].hash, hash)
+      deepStrictEqual(updates[0].payload, { op: 'PUT', key: 'hello world 1', value: { _id: 'hello world 1', msg: 'writing 1 to db' } })
+    })
+
     it('gets a document', async () => {
       const key = 'hello world 1'
 
@@ -82,6 +99,31 @@ describe('Documents Database', function () {
         err = e
       }
       strictEqual(err.message, 'The provided document doesn\'t contain field \'_id\'')
+    })
+
+    it('throws an error when putting a document with a null key', async () => {
+      let err
+
+      try {
+        await db.put({ _id: null, msg: 'writing 1 to db' })
+      } catch (e) {
+        err = e
+      }
+      strictEqual(err.message, 'The provided document doesn\'t contain field \'_id\'')
+    })
+
+    it('puts and gets documents with the keys 0 and \'\'', async () => {
+      await db.put({ _id: 0, msg: 'zero' })
+      await db.put({ _id: '', msg: 'empty string' })
+
+      const zero = await db.get(0)
+      deepStrictEqual(zero.value, { _id: 0, msg: 'zero' })
+
+      const empty = await db.get('')
+      deepStrictEqual(empty.value, { _id: '', msg: 'empty string' })
+
+      await db.del(0)
+      strictEqual(await db.get(0), undefined)
     })
 
     it('throws an error when getting a document with the wrong key', async () => {
@@ -142,6 +184,24 @@ describe('Documents Database', function () {
       const findFn = (doc) => doc.views > 5
 
       deepStrictEqual(await db.query(findFn), [])
+    })
+
+    it('gets and returns documents with ids named like Object.prototype members', async () => {
+      const ids = ['constructor', 'toString', 'hasOwnProperty', '__proto__']
+
+      for (const _id of ids) {
+        await db.put({ _id, msg: _id })
+      }
+
+      const all = await db.all()
+      deepStrictEqual(all.map(doc => doc.key), ids)
+
+      const doc = await db.get('constructor')
+      deepStrictEqual(doc && doc.value, { _id: 'constructor', msg: 'constructor' })
+
+      await db.del('toString')
+      const afterDel = await db.all()
+      deepStrictEqual(afterDel.map(doc => doc.key), ['constructor', 'hasOwnProperty', '__proto__'])
     })
   })
 
